@@ -181,6 +181,7 @@ if ($thirdEnabled) {
     $orRoot = if ($env:OPENROUTER_BASE_URL) { $env:OPENROUTER_BASE_URL } else { 'https://openrouter.ai/api' }
     $thirdOk = $false
     try {
+        if (($orRoot -replace '^[a-z]+://', '' -split '/')[0] -match '@') { throw "OPENROUTER_BASE_URL must not contain credentials or userinfo" }
         if ($orRoot -notmatch '^(https://|http://(127\.0\.0\.1|localhost)([:/]|$))') {
             throw "OPENROUTER_BASE_URL must be https (http only for 127.0.0.1 or localhost); refusing to send the key"
         }

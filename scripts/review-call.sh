@@ -157,6 +157,10 @@ PY
   if [ "$REVIEW_USED_PROVIDER" = openrouter ]; then
     # The key goes in a 0600 header file, never on the command line (visible in process lists).
     local hf
+    local authority="${url#*://}"; authority="${authority%%/*}"
+    case "$url" in
+      *://*@*) [[ "$authority" == *@* ]] && { echo "OPENROUTER_BASE_URL must not contain credentials or userinfo. Nothing was sent." >&2; return 2; } ;;
+    esac
     case "$url" in
       https://*|http://127.0.0.1[:/]*|http://localhost[:/]*) ;;
       *) echo "OPENROUTER_BASE_URL must be https (http only for 127.0.0.1 or localhost); refusing to send the key. Nothing was sent." >&2; return 2 ;;
