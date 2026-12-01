@@ -6,6 +6,8 @@
 # Staged additions are scanned with the same gitleaks command as the reviews.
 # A match warns. Set PAIRING_STRICT=1 to fail the gate. This is not a separate stage.
 # The same knob fails agent-misbehavior warnings.
+# A static NOTE (no network, never affects the result) is printed when the project has no
+# CODEOWNERS file (.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS).
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
 list="$root/.pairing-profiles"
@@ -129,6 +131,11 @@ while read -r profile dir <&3; do
     fail=1
   fi
 done 3< "$list"
+
+# Reminder only: it checks that a file exists, not that the host enforces it.
+if [ ! -f "$root/.github/CODEOWNERS" ] && [ ! -f "$root/CODEOWNERS" ] && [ ! -f "$root/docs/CODEOWNERS" ]; then
+  printf '\nNOTE: no CODEOWNERS file found. Rules and scripts are only requests until the repository host enforces review; see docs/server-side-enforcement.md in the kit.\n'
+fi
 
 printf '\nSummary:%b\n' "$results"
 if [ "$fail" -eq 0 ]; then echo "CHECK PASSED"; else echo "CHECK FAILED"; fi

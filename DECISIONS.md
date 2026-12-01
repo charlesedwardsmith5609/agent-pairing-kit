@@ -89,3 +89,15 @@ Options: no cooldown (Dependabot already applies a 3-day default to version upda
 Choice: Dependabot cooldown of `default-days: 7` on the `github-actions` entry in `.github/dependabot.yml`. Implemented on the stated 7-day default, pending owner confirmation. Only `default-days` is set: the options reference shows the `github-actions` row supports default days but not the semver-bump keys, so no `semver-*-days`. The cooldown applies to version updates only; security updates are not delayed (same page). Read on docs.github.com on 2026-11-21; the last 86k characters of that page were not read, and nothing local proves Dependabot accepts the file (GitHub validates it on push).
 
 Why: A week lets the community catch a bad release before a pull request is opened, at the cost of updates arriving about a week later. The only ecosystem here is GitHub Actions, which are pinned by version tag, not by commit SHA.
+
+## 2026-12-01: CODEOWNERS and reminder built; --verify deferred; gh pr merge deny declined; skill cap confirmed
+
+Context: the owner answered the open questions left by the 2026-11-17 to 2026-11-20 changes.
+
+Choice:
+- Add `.github/CODEOWNERS` (owner `@charlesedwardsmith5609`) for `scripts/`, `base/`, `profiles/`, `claude-settings.json`, `.github/`, `SECURITY.md` and the file itself, and a static, offline `NOTE:` in `scripts/check.sh` when a checked project has no CODEOWNERS file (`.github/CODEOWNERS`, `CODEOWNERS`, `docs/CODEOWNERS`). The note is not a stage: it cannot change the exit code or the summary. It is silent at the kit root, where the file now exists (and the kit root has no `.pairing-profiles`, so `check.sh` exits 2 there anyway).
+- `cross-review.sh --verify` (a second model call per finding) is deferred, not built.
+- No `Bash(gh pr merge:*)` deny rule in `claude-settings.json`: declined. Preventing agent merges stays a host-side matter (token rights, branch protection; see `docs/server-side-enforcement.md`).
+- The skill-lint cap of 6144 bytes is confirmed.
+
+Why: A CODEOWNERS file is only a request until the host requires code owner review; the reminder says so and costs one line. A deny rule is easy to bypass from the client and the owner chose not to add it.
