@@ -14,7 +14,7 @@ This repository is a reference implementation: cross-provider plan and code revi
 
 `scripts/check.sh` scans staged additions the same way, but only warns by default. `PAIRING_STRICT=1` fails the gate on a match, and `REQUIRE_SECRET_SCAN=1` fails it when the scan cannot run. `REQUIRE_SECRET_SCAN` has no effect on the review scripts.
 
-With a third reviewer configured (`THIRD_REVIEW_MODEL` and `OPENROUTER_API_KEY`), `cross-review` sends the same scanned text to a third vendor through OpenRouter, and OpenRouter may pass it to its upstream provider. Review OpenRouter's data policy before enabling it. Requests ask for `data_collection: deny` and no fallbacks, which narrows but does not prove where the text goes. Anthropic, OpenAI and router models are refused before any request. The key is passed to curl in a temporary 0600 header file, not on the command line. `plan-review` never uses it.
+With a third reviewer configured (`THIRD_REVIEW_MODEL` and `OPENROUTER_API_KEY`), `cross-review` sends the same scanned text to a third vendor through OpenRouter, and OpenRouter may pass it to its upstream provider. Review OpenRouter's data policy before enabling it. Requests ask for `data_collection: deny` and no fallbacks, which narrows but does not prove where the text goes. The third request goes only to `https://openrouter.ai` (other hosts, ports and userinfo are refused, redirects are not followed; loopback only with the test variable `PAIRING_TEST_ALLOW_LOOPBACK=1`). Anthropic, OpenAI and router models are refused before any request. The key is passed to curl in a temporary 0600 header file, not on the command line. `plan-review` never uses it.
 
 ## Approval fatigue
 

@@ -34,6 +34,12 @@ class H(http.server.BaseHTTPRequestHandler):
             model = json.loads(body).get("model", "")
         except ValueError:
             model = ""
+        if "redirect" in model:
+            self.send_response(307)
+            self.send_header("Location", "http://127.0.0.1:%d/followed" % self.server.server_address[1])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if "fail" in model:
             out = b'{"error":{"message":"stub failure"}}'
         else:
@@ -164,7 +170,7 @@ if [ -n "$a" ] && [ "$a" = "$b" ]; then ok "third_deny matches thirdDeny in .ps1
 
 # Third reviewer (REQUIREMENTS T1-T7). Offline: OpenRouter is the same loopback stub.
 ORMARK=or-marker-marker-marker
-third_env() { EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" THIRD_REVIEW_MODEL="$1" ${2:+THIRD_REVIEW_MAX_TOKENS=$2}); }
+third_env() { EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" PAIRING_TEST_ALLOW_LOOPBACK=1 THIRD_REVIEW_MODEL="$1" ${2:+THIRD_REVIEW_MAX_TOKENS=$2}); }
 revs() { ls "$repo"/.reviews 2>/dev/null | wc -l; }
 
 init_repo; fake 0; EXTRA_ENV=()
@@ -173,7 +179,7 @@ run_review; check "T1 no third settings: exit 0" 0 $?
 grep -q 'Third' "$work/out" && bad "T1 no Third in output" || ok "T1 no Third in output"
 [ "$(revs)" = 1 ] && ok "T1 one .reviews file" || bad "T1 one .reviews file ($(revs))"
 
-init_repo; fake 0; EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port")
+init_repo; fake 0; EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" PAIRING_TEST_ALLOW_LOOPBACK=1)
 run_review; check "T1 key only: exit 0" 0 $?
 [ "$(nreq)" = 1 ] && ok "T1 key only: one request" || bad "T1 key only: one request"
 err=$(cd "$repo" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" PAIRING_KIT_ENV="$work/none.env" OPENAI_API_KEY=test-key OPENAI_BASE_URL="http://127.0.0.1:$port" OPENROUTER_API_KEY="$ORMARK" bash scripts/cross-review.sh --provider openai 2>&1 >/dev/null)
@@ -221,14 +227,19 @@ init_repo; fake 0; EXTRA_ENV=()
 run_review --third; check "T6 --third unconfigured: exit 2" 2 $?
 [ "$(nreq)" = 0 ] && ok "T6 --third unconfigured: nothing sent" || bad "T6 --third unconfigured: nothing sent"
 
-init_repo; fake 0; third_env google/gemini-x
-EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://example.invalid" THIRD_REVIEW_MODEL=google/gemini-x)
-run_review; check "T4 non-https OpenRouter URL: main kept, exit 0" 0 $?
-[ "$(nreq)" = 1 ] && ok "T4 non-https OpenRouter URL: third not sent" || bad "T4 non-https OpenRouter URL: third not sent"
-
-EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://localhost:x@example.invalid" THIRD_REVIEW_MODEL=google/gemini-x)
-init_repo; fake 0; run_review; check "T4 userinfo OpenRouter URL: exit 0" 0 $?
-[ "$(nreq)" = 1 ] && ok "T4 userinfo OpenRouter URL: third not sent" || bad "T4 userinfo OpenRouter URL: third not sent"
+for u in "https://example.invalid" "https://openrouter.ai:8443/api" "https://openrouter.ai@example.invalid" "https://openrouter.ai.example.invalid/api" "http://openrouter.ai" "http://localhost:x@example.invalid"; do
+  init_repo; fake 0
+  EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="$u" PAIRING_TEST_ALLOW_LOOPBACK=1 THIRD_REVIEW_MODEL=google/gemini-x)
+  run_review; rc=$?
+  { [ "$rc" = 0 ] && [ "$(nreq)" = 1 ] && grep -q 'Nothing was sent' "$work/out"; } && ok "T4 URL $u refused: third not sent" || bad "T4 URL $u refused (rc=$rc, requests=$(nreq))"
+done
+init_repo; fake 0
+EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" THIRD_REVIEW_MODEL=google/gemini-x)
+run_review; rc=$?
+{ [ "$rc" = 0 ] && [ "$(nreq)" = 1 ]; } && ok "T4 loopback refused without PAIRING_TEST_ALLOW_LOOPBACK" || bad "T4 loopback refused without the test variable (requests=$(nreq))"
+init_repo; fake 0; third_env google/redirect-me
+run_review; rc=$?
+{ [ "$rc" = 0 ] && [ "$(nreq)" = 2 ]; } && ok "T5 redirect not followed (2 requests, exit 0)" || bad "T5 redirect not followed (rc=$rc, requests=$(nreq))"
 
 # T7: plan-review.sh never runs the third reviewer.
 init_repo; fake 0; third_env google/gemini-x

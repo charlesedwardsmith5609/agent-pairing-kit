@@ -113,7 +113,7 @@ setthird google/<model>      # hidden key prompt; saves OPENROUTER_API_KEY and T
 # or in ~/.config/pairing-kit.env / the environment:
 #   THIRD_REVIEW_MODEL   OpenRouter model id (required)
 #   OPENROUTER_API_KEY   (required)
-#   OPENROUTER_BASE_URL  default https://openrouter.ai/api
+#   OPENROUTER_BASE_URL  only https://openrouter.ai[/path] is accepted (default https://openrouter.ai/api)
 #   THIRD_REVIEW_MAX_TOKENS  default 2000
 bash scripts/cross-review.sh --no-third   # skip it for one run
 bash scripts/cross-review.sh --third      # require it: exit 2 if not configured, 1 if the call fails
@@ -122,7 +122,7 @@ bash scripts/cross-review.sh --third      # require it: exit 2 if not configured
 It runs only when both the model and the key are set (a model without a key prints one line and
 is skipped). It receives the same text as the main review, after the same deny list, 60k cap and
 gitleaks scan. The model may not be an Anthropic or OpenAI model, a router (`openrouter/*`,
-`~...`) or match `claude|gpt|sonnet|opus|haiku|o<digit>`: those exit 2 before anything is sent. Requests set
+`~...`) or match `claude|gpt|sonnet|opus|haiku|o<digit>`: those exit 2 before anything is sent. The key and diff go only to `https://openrouter.ai` (any other host, port or userinfo is refused, redirects are not followed; the offline tests alone can allow loopback with `PAIRING_TEST_ALLOW_LOOPBACK=1`). Requests set
 `provider.data_collection: deny` and `allow_fallbacks: false`, and an answer from a different
 vendor than requested counts as a failed third review. A failed third review warns and keeps the
 main review (exit 0, or 1 with `--third`). The result is saved as

@@ -157,18 +157,20 @@ PY
   if [ "$REVIEW_USED_PROVIDER" = openrouter ]; then
     # The key goes in a 0600 header file, never on the command line (visible in process lists).
     local hf
+    # The key and the scanned diff go only to https://openrouter.ai (no userinfo, no port). A loopback
+    # endpoint is accepted only when PAIRING_TEST_ALLOW_LOOPBACK=1 (the offline tests set it).
     local authority="${url#*://}"; authority="${authority%%/*}"
     case "$url" in
-      *://*@*) [[ "$authority" == *@* ]] && { echo "OPENROUTER_BASE_URL must not contain credentials or userinfo. Nothing was sent." >&2; return 2; } ;;
-    esac
-    case "$url" in
-      https://*|http://127.0.0.1[:/]*|http://localhost[:/]*) ;;
-      *) echo "OPENROUTER_BASE_URL must be https (http only for 127.0.0.1 or localhost); refusing to send the key. Nothing was sent." >&2; return 2 ;;
+      https://openrouter.ai|https://openrouter.ai/*) ;;
+      http://127.0.0.1|http://127.0.0.1:*|http://localhost|http://localhost:*)
+        [ "${PAIRING_TEST_ALLOW_LOOPBACK:-0}" = 1 ] && [[ "$authority" != *@* ]] || {
+          echo "OPENROUTER_BASE_URL must be https://openrouter.ai (loopback only with PAIRING_TEST_ALLOW_LOOPBACK=1). Nothing was sent." >&2; return 2; } ;;
+      *) echo "OPENROUTER_BASE_URL must be https://openrouter.ai (no other host, port or userinfo). Nothing was sent." >&2; return 2 ;;
     esac
     hf=$(mktemp) || return 1
     trap 'rm -f "$hf"; trap - INT TERM HUP; exit 143' INT TERM HUP
     printf 'Authorization: Bearer %s\n' "$key" > "$hf"
-    resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" "$url" -H "@$hf" -H "Content-Type: application/json" --data-binary @-) || true
+    resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" --max-redirs 0 "$url" -H "@$hf" -H "Content-Type: application/json" --data-binary @-) || true
     rm -f "$hf"; trap - INT TERM HUP
   elif [ "$REVIEW_USED_PROVIDER" = openai ]; then
     resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" "$url" -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary @-)

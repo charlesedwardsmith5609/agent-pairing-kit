@@ -181,9 +181,10 @@ if ($thirdEnabled) {
     $orRoot = if ($env:OPENROUTER_BASE_URL) { $env:OPENROUTER_BASE_URL } else { 'https://openrouter.ai/api' }
     $thirdOk = $false
     try {
-        if (($orRoot -replace '^[a-z]+://', '' -split '/')[0] -match '@') { throw "OPENROUTER_BASE_URL must not contain credentials or userinfo" }
-        if ($orRoot -notmatch '^(https://|http://(127\.0\.0\.1|localhost)([:/]|$))') {
-            throw "OPENROUTER_BASE_URL must be https (http only for 127.0.0.1 or localhost); refusing to send the key"
+        $isOr = $orRoot -match '^https://openrouter\.ai(/|$)'
+        $isLoop = ($env:PAIRING_TEST_ALLOW_LOOPBACK -eq '1') -and ($orRoot -match '^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)')
+        if (-not ($isOr -or $isLoop)) {
+            throw "OPENROUTER_BASE_URL must be https://openrouter.ai (loopback only with PAIRING_TEST_ALLOW_LOOPBACK=1)"
         }
         # Same text as the main review: scanned above, and scanned again here (fail-closed).
         $ErrorActionPreference = 'Continue'
@@ -197,7 +198,7 @@ if ($thirdEnabled) {
         $bytes3 = [System.Text.Encoding]::UTF8.GetBytes(($req3 | ConvertTo-Json -Depth 6))
         Write-Host "Requesting third review from openrouter ($thirdModel)..." -ForegroundColor Cyan
         $resp3 = Invoke-RestMethod -Method Post -Uri "$orRoot/v1/chat/completions" -Headers @{ Authorization = "Bearer $($env:OPENROUTER_API_KEY)" } `
-            -ContentType 'application/json; charset=utf-8' -Body $bytes3 -TimeoutSec 300
+            -ContentType 'application/json; charset=utf-8' -Body $bytes3 -TimeoutSec 300 -MaximumRedirection 0
         $want = $thirdModel.ToLower()
         $vendor = if ($want.Contains('/')) { $want.Split('/')[0] + '/' } else { $want }
         if (-not ([string]$resp3.model).ToLower().StartsWith($vendor)) { throw "OpenRouter answered with model '$($resp3.model)', not the requested vendor '$vendor'" }
