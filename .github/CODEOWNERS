@@ -1,0 +1,9 @@
+# Files that define the kit's rules and gates. Review by a code owner is enforced only
+# when the repository host requires it (see docs/server-side-enforcement.md).
+/scripts/              @charlesedwardsmith5609
+/base/                 @charlesedwardsmith5609
+/profiles/             @charlesedwardsmith5609
+/claude-settings.json  @charlesedwardsmith5609
+/.github/              @charlesedwardsmith5609
+/SECURITY.md           @charlesedwardsmith5609
+/.github/CODEOWNERS    @charlesedwardsmith5609

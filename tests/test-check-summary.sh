@@ -47,6 +47,22 @@ check_no "no raw bash error" "No such file" "$work/out"
 PAIRING_STRICT=1 run_check; check "missing helper strict rc" 1 $?
 check_out "missing helper strict FAIL" "^  assertions: FAIL$" "$work/out"
 
+# CODEOWNERS reminder: shown without a CODEOWNERS file, silent with one, never changes rc or summary.
+mkproj
+run_check; check "reminder project rc" 0 $?
+check_out "reminder shown without CODEOWNERS" "^NOTE: no CODEOWNERS file found" "$work/out"
+check_out "reminder names the doc" "docs/server-side-enforcement.md" "$work/out"
+check_out "reminder keeps CHECK PASSED" "CHECK PASSED" "$work/out"
+check_no "reminder is not a stage" "CODEOWNERS: " "$work/out"
+for co in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+  mkproj
+  mkdir -p "$work/p/$(dirname "$co")"; echo '* @someone' > "$work/p/$co"
+  run_check; check "$co present rc" 0 $?
+  check_no "reminder silent with $co" "CODEOWNERS" "$work/out"
+done
+mkproj
+PAIRING_STRICT=1 run_check; check "reminder strict rc unchanged" 0 $?
+
 # --- new-project.sh --backfill ---
 export PAIRING_SKIP_PLUGINS=1
 mkproj

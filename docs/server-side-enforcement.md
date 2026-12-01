@@ -48,9 +48,10 @@ The kit cannot see branch protection or rulesets, token scopes, whether code own
 required, whether CI is a required check, or who merged a pull request. Those live on the host, not
 in a clone. No script in `scripts/` or `kit-audit.sh` calls the GitHub API. Reading them with
 `gh api` would need an admin token, which the kit does not use.
-The kit also cannot tell whether a `.github/CODEOWNERS` file is enforced; it does not even check
-that the file exists (open question: a one-time reminder in `scripts/check.sh` when it is absent;
-not built).
+The kit also cannot tell whether a `.github/CODEOWNERS` file is enforced; it only
+checks that a file exists: `scripts/check.sh` prints a one-line `NOTE:` when none of
+`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS` is present. The note is static and offline
+and does not change the result or the summary.
 
 ## Client-side complement
 
