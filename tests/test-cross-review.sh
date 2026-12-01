@@ -3,6 +3,7 @@
 # sends nothing; untracked and secret-looking files are never sent; --include of a deny-listed
 # file exits 2. Uses a temp git repo, a fake gitleaks and a loopback stub API (python3).
 # Usage: bash tests/test-cross-review.sh
+# shellcheck disable=SC2012,SC2015  # the third-reviewer tests use the A && ok || bad report idiom
 set -uo pipefail
 kit="$(cd "$(dirname "$0")/.." && pwd)"
 for tool in git python3 curl; do
@@ -22,14 +23,28 @@ check() { # name expected_rc actual_rc
 
 # Stub OpenAI endpoint on 127.0.0.1: appends each request body to requests.log and answers.
 cat > "$work/stub.py" <<'PY'
-import http.server, sys
+import http.server, json, sys
 log, portfile = sys.argv[1], sys.argv[2]
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         with open(log, "ab") as f:
             f.write(body + b"\n")
-        out = b'{"choices":[{"message":{"content":"looks fine"}}]}'
+        try:
+            model = json.loads(body).get("model", "")
+        except ValueError:
+            model = ""
+        if "redirect" in model:
+            self.send_response(307)
+            self.send_header("Location", "http://127.0.0.1:%d/followed" % self.server.server_address[1])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if "fail" in model:
+            out = b'{"error":{"message":"stub failure"}}'
+        else:
+            echo = "deepseek/other" if "wrongecho" in model else model
+            out = json.dumps({"model": echo, "choices": [{"message": {"content": "looks fine from " + model}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(out)))
@@ -75,9 +90,11 @@ fake() { # fake gitleaks exiting with $1
 run_review() {
   ( cd "$repo" || exit 99
     env -i PATH="$work/${BIN_DIR:-bin}:/usr/bin:/bin" HOME="$work/home" PAIRING_KIT_ENV="$work/none.env" \
-      OPENAI_API_KEY=test-key OPENAI_BASE_URL="http://127.0.0.1:$port" \
+      OPENAI_API_KEY=test-key OPENAI_BASE_URL="http://127.0.0.1:$port" ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
       timeout 60 bash scripts/cross-review.sh --provider openai "$@" ) > "$work/out" 2>&1
 }
+EXTRA_ENV=()
+nreq() { sent | grep -c .; }
 has_sent() { # label marker present|absent
   local found=absent
   sent | grep -qF -- "$2" && found=present
@@ -147,6 +164,92 @@ for pair in "deny_names:denyNames" "deny_dirs:denyDirs"; do
   if [ -n "$a" ] && [ "$a" = "$b" ]; then ok "${pair%%:*} matches ${pair#*:} in .ps1"; else bad "${pair%%:*} differs from ${pair#*:} in .ps1"; fi
 done
 
+# The third-reviewer deny list must match $thirdDeny in the .ps1.
+a=$(list "$kit/scripts/review-call.sh" third_deny); b=$(list "$kit/scripts/cross-review.ps1" thirdDeny)
+if [ -n "$a" ] && [ "$a" = "$b" ]; then ok "third_deny matches thirdDeny in .ps1"; else bad "third_deny differs from thirdDeny in .ps1"; fi
+
+# Third reviewer (REQUIREMENTS T1-T7). Offline: OpenRouter is the same loopback stub.
+ORMARK=or-marker-marker-marker
+third_env() { EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" PAIRING_TEST_ALLOW_LOOPBACK=1 THIRD_REVIEW_MODEL="$1" ${2:+THIRD_REVIEW_MAX_TOKENS=$2}); }
+revs() { ls "$repo"/.reviews 2>/dev/null | wc -l; }
+
+init_repo; fake 0; EXTRA_ENV=()
+run_review; check "T1 no third settings: exit 0" 0 $?
+[ "$(nreq)" = 1 ] && ok "T1 one request" || bad "T1 one request ($(nreq))"
+grep -q 'Third' "$work/out" && bad "T1 no Third in output" || ok "T1 no Third in output"
+[ "$(revs)" = 1 ] && ok "T1 one .reviews file" || bad "T1 one .reviews file ($(revs))"
+
+init_repo; fake 0; EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" PAIRING_TEST_ALLOW_LOOPBACK=1)
+run_review; check "T1 key only: exit 0" 0 $?
+[ "$(nreq)" = 1 ] && ok "T1 key only: one request" || bad "T1 key only: one request"
+err=$(cd "$repo" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" PAIRING_KIT_ENV="$work/none.env" OPENAI_API_KEY=test-key OPENAI_BASE_URL="http://127.0.0.1:$port" OPENROUTER_API_KEY="$ORMARK" bash scripts/cross-review.sh --provider openai 2>&1 >/dev/null)
+[ "$err" = "Requesting review from openai (gpt-6.1-sol)..." ] && ok "T1 key only: nothing extra on stderr" || bad "T1 key only: stderr was: $err"
+
+init_repo; fake 0; third_env google/gemini-x 777
+mkdir -p "$work/curlbin"; cp "$work/bin/gitleaks" "$work/curlbin/gitleaks"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/curl.args"\nexec "%s" "$@"\n' "$work" "$(command -v curl)" > "$work/curlbin/curl"
+chmod +x "$work/curlbin/curl"; : > "$work/curl.args"; BIN_DIR=curlbin
+run_review; check "T2 configured: exit 0" 0 $?
+BIN_DIR=bin
+[ "$(nreq)" = 2 ] && ok "T2 two requests" || bad "T2 two requests ($(nreq))"
+second=$(sent | sed -n 2p)
+case "$second" in *'"model": "google/gemini-x"'*) ok "T2 second request has third model";; *) bad "T2 second request has third model";; esac
+case "$second" in *'"max_tokens": 777'*) ok "T2 max_tokens honoured";; *) bad "T2 max_tokens honoured";; esac
+case "$second" in *'"data_collection": "deny"'*'"allow_fallbacks": false'*) ok "T2 data_collection deny, no fallbacks";; *) bad "T2 data_collection deny, no fallbacks";; esac
+grep -q '^# Third reviewer (openrouter, google/gemini-x)' "$work/out" && ok "T2 stdout labels third review" || bad "T2 stdout labels third review"
+[ "$(revs)" = 2 ] && ok "T2 two .reviews files" || bad "T2 two .reviews files"
+grep -lq '^# Cross-model review, third reviewer (openrouter, google/gemini-x' "$repo"/.reviews/*-openrouter.md && ok "T2 third file header" || bad "T2 third file header"
+if grep -rqF "$ORMARK" "$work/curl.args" "$work/out" "$repo/.reviews"; then bad "T2 key marker leaked"; else ok "T2 key marker absent from curl args, stdout, .reviews"; fi
+grep -q -- '-H @' "$work/curl.args" && ok "T2 key passed as -H @file" || bad "T2 key passed as -H @file"
+
+for code in 7 3; do
+  init_repo; fake "$code"; third_env google/gemini-x
+  run_review; rc=$?
+  { [ "$rc" -ne 0 ] && [ "$(nreq)" = 0 ]; } && ok "T3 gitleaks $code with third: nothing sent" || bad "T3 gitleaks $code with third: nothing sent"
+done
+
+for m in openai/x anthropic/claude-x openrouter/auto '~google/gemini-latest' '@preset/reviewer' google/claude-like vendor/o3-mini; do
+  init_repo; fake 0; third_env "$m"
+  run_review; rc=$?
+  { [ "$rc" = 2 ] && [ "$(nreq)" = 0 ]; } && ok "T4 $m refused (exit 2, no request)" || bad "T4 $m refused (rc=$rc, requests=$(nreq))"
+done
+
+init_repo; fake 0; third_env google/fail-model
+run_review; check "T5 third error: exit 0" 0 $?
+[ "$(revs)" = 1 ] && grep -q 'looks fine' "$work/out" && ok "T5 main review kept" || bad "T5 main review kept"
+run_review --third; check "T5 --third with third error: exit 1" 1 $?
+init_repo; fake 0; third_env google/wrongecho
+run_review --third; check "T5 wrong model echo counts as failure" 1 $?
+init_repo; fake 0; third_env google/gemini-x
+run_review --no-third; check "T6 --no-third: exit 0" 0 $?
+[ "$(nreq)" = 1 ] && ok "T6 --no-third: one request" || bad "T6 --no-third: one request"
+init_repo; fake 0; EXTRA_ENV=()
+run_review --third; check "T6 --third unconfigured: exit 2" 2 $?
+[ "$(nreq)" = 0 ] && ok "T6 --third unconfigured: nothing sent" || bad "T6 --third unconfigured: nothing sent"
+
+for u in "https://example.invalid" "https://openrouter.ai:8443/api" "https://openrouter.ai@example.invalid" "https://openrouter.ai.example.invalid/api" "http://openrouter.ai" "http://localhost:x@example.invalid"; do
+  init_repo; fake 0
+  EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="$u" PAIRING_TEST_ALLOW_LOOPBACK=1 THIRD_REVIEW_MODEL=google/gemini-x)
+  run_review; rc=$?
+  { [ "$rc" = 0 ] && [ "$(nreq)" = 1 ] && grep -q 'Nothing was sent' "$work/out"; } && ok "T4 URL $u refused: third not sent" || bad "T4 URL $u refused (rc=$rc, requests=$(nreq))"
+done
+init_repo; fake 0
+EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" THIRD_REVIEW_MODEL=google/gemini-x)
+run_review; rc=$?
+{ [ "$rc" = 0 ] && [ "$(nreq)" = 1 ]; } && ok "T4 loopback refused without PAIRING_TEST_ALLOW_LOOPBACK" || bad "T4 loopback refused without the test variable (requests=$(nreq))"
+init_repo; fake 0; third_env google/redirect-me
+run_review; rc=$?
+{ [ "$rc" = 0 ] && [ "$(nreq)" = 2 ]; } && ok "T5 redirect not followed (2 requests, exit 0)" || bad "T5 redirect not followed (rc=$rc, requests=$(nreq))"
+
+# T7: plan-review.sh never runs the third reviewer.
+init_repo; fake 0; third_env google/gemini-x
+cp "$kit/scripts/plan-review.sh" "$repo/scripts/"; cp "$kit/base/plan-review-checklist.md" "$repo/skills/"
+mkdir -p "$repo/plans"; printf '# Plan\n' > "$repo/plans/step-1.md"; printf 'req\n' > "$repo/REQUIREMENTS.md"; printf 'agree\n' > "$repo/CLAUDE.md"
+( cd "$repo" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" PAIRING_KIT_ENV="$work/none.env" OPENAI_API_KEY=test-key \
+  OPENAI_BASE_URL="http://127.0.0.1:$port" "${EXTRA_ENV[@]}" timeout 60 bash scripts/plan-review.sh --provider openai ) > "$work/out" 2>&1
+[ "$(nreq)" = 1 ] && ok "T7 plan-review sends one request with third configured" || bad "T7 plan-review requests: $(nreq) ($(tail -3 "$work/out"))"
+EXTRA_ENV=()
+
 # cross-review.ps1 under real PowerShell, when pwsh is installed: it must parse, refuse a
 # deny-listed -Include with exit 2, and send nothing when gitleaks is missing.
 if command -v pwsh >/dev/null 2>&1; then
@@ -164,14 +267,18 @@ PS
   perr=$(pwsh -NoProfile -File "$work/parse.ps1" "$kit/scripts/cross-review.ps1" 2>&1 | tail -1)
   if [ "$perr" = 0 ]; then ok "cross-review.ps1 parses under pwsh"; else bad "cross-review.ps1 has parse errors under pwsh ($perr)"; fi
   pnogl="$work/pwsh-path"; mkdir -p "$pnogl"
+  PS_ENV=()
   run_ps() { ( cd "$ps" && env -i HOME="$work/home" PATH="/usr/bin:/bin:$(dirname "$(command -v pwsh)")" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
-    OPENAI_API_KEY=dummy OPENAI_BASE_URL=http://127.0.0.1:9 pwsh -NoProfile -File scripts/cross-review.ps1 "$@" 2>&1 ); }
+    OPENAI_API_KEY=dummy OPENAI_BASE_URL=http://127.0.0.1:9 ${PS_ENV[@]+"${PS_ENV[@]}"} pwsh -NoProfile -File scripts/cross-review.ps1 "$@" 2>&1 ); }
   out=$(run_ps -Include .env); rc=$?
   check "ps1 -Include .env exits 2" 2 "$rc"
   out=$(run_ps); rc=$?
   if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'gitleaks is not installed'; then ok "ps1 without gitleaks sends nothing"; else bad "ps1 without gitleaks did not refuse (rc=$rc)"; fi
   # With a gitleaks that records its arguments, the scan must be `gitleaks stdin ...` (a bare
   # string splatted by @gl once became `gitleaks s t d i n` and every run failed).
+  PS_ENV=(THIRD_REVIEW_MODEL=openai/x OPENROUTER_API_KEY=k)
+  out=$(run_ps); rc=$?; PS_ENV=()
+  check "ps1 refuses a denied third model (exit 2)" 2 "$rc"
   glbin="$work/gl-ps"; mkdir -p "$glbin"
   cat > "$glbin/gitleaks" <<'SH'
 #!/usr/bin/env bash

@@ -7,6 +7,8 @@
 #   setreviewer cursor [model]  review with Cursor's CLI agent on your Cursor plan
 #   setreviewer openai          review with the OpenAI API key saved by setkey
 #   setkey [model]        prompt for an OpenAI key (hidden), verify it, save it for reviews
+#   setthird [model]      optional third reviewer through OpenRouter: prompts for the key (hidden), saves
+#                         OPENROUTER_API_KEY and THIRD_REVIEW_MODEL (not an Anthropic or OpenAI model)
 #   keystatus             show the active reviewer and verify it, without printing any key
 #   kitaudit              check tool versions, review models and Cursor flags for drift
 #   kitsync               refresh ~/agent-pairing-kit from the Windows copy on E:
@@ -238,6 +240,29 @@ setkey() {
   echo "setkey: the next review uses this key; no restart needed"
 }
 
+setthird() {
+  local model="${1:-${THIRD_REVIEW_MODEL:-}}" key m pat
+  if [ -z "$model" ]; then read -rp "OpenRouter model id for the third reviewer (for example google/<model>): " model; fi
+  [ -n "$model" ] || { echo "setthird: no model given. Nothing saved." >&2; return 1; }
+  m=$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')
+  for pat in 'anthropic/*' 'openai/*' 'openrouter/*' '~*' '@*' '*claude*' '*gpt*' '*sonnet*' '*opus*' '*haiku*' '*o[0-9]*'; do
+    # shellcheck disable=SC2053  # the pattern is meant to glob
+    if [[ "$m" == $pat ]]; then
+      echo "setthird: '$model' is refused: pick a vendor other than Anthropic and OpenAI, and not a router. Nothing saved." >&2
+      return 1
+    fi
+  done
+  read -rsp "OpenRouter API key (input hidden): " key; echo
+  if [ "${#key}" -lt 20 ]; then
+    echo "setthird: that doesn't look like an OpenRouter API key. Nothing saved." >&2
+    return 1
+  fi
+  # No verification call: a key-check endpoint is not in the OpenRouter docs we could read.
+  _pairing_env_set OPENROUTER_API_KEY "$key" THIRD_REVIEW_MODEL "$model"
+  echo "setthird: saved key ending ...${key: -4} with model $model (previous settings in $(basename "$PAIRING_KIT_ENV").prev)"
+  echo "setthird: cross-review now also asks this model (--no-third skips it). The key was not verified; the first review will tell."
+}
+
 keystatus() {
   local active="${REVIEW_PROVIDER:-auto}" cursor_ok=1 openai_ok=1 code reason
   echo "keystatus: reviewer is $active"
@@ -259,6 +284,11 @@ keystatus() {
     [ "$code" = "200" ] && openai_ok=0
   else
     echo "  openai: no key saved (setkey)"
+  fi
+  if [ -n "${OPENROUTER_API_KEY:-}" ] && [ -n "${THIRD_REVIEW_MODEL:-}" ]; then
+    echo "  third reviewer: on, openrouter key ...${OPENROUTER_API_KEY: -4}, model $THIRD_REVIEW_MODEL (not verified)"
+  else
+    echo "  third reviewer: off (setthird)"
   fi
   case "$active" in
     cursor) return "$cursor_ok" ;;

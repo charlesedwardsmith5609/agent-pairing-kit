@@ -60,7 +60,7 @@ Prerequisites are checked before anything is created: Go (plus gcc for `-race` a
 | `base/` | Language-neutral agreements, reviewer prompt, gitignore |
 | `profiles/<lang>/` | `agreements.md`, `review.md`, `check.sh`, `init.sh`, `gitignore`, `skills/` |
 | `scripts/` | Check runner and cross-review scripts copied into every project |
-| `shell/functions.sh` | `newproj`, `setreviewer`, `setkey`, `keystatus`, `kitaudit`, `kitsync`. Source it from `~/.bashrc` |
+| `shell/functions.sh` | `newproj`, `setreviewer`, `setkey`, `setthird`, `keystatus`, `kitaudit`, `kitsync`. Source it from `~/.bashrc` |
 | `kit-audit.sh` | What `kitaudit` runs: checks the tools and settings the kit depends on for drift. It is not copied into projects |
 | `audits/` | Monthly audit reports from the scheduled research task (empty until the first one is saved) |
 | `new-project.sh` | What `newproj` calls: `bash new-project.sh PATH [profile ...]` |
@@ -103,9 +103,35 @@ Install it once (for example
 the scripts build. With Cursor as the reviewer, the agent may also read other files in the
 repository, which the scan doesn't see.
 
+### Third reviewer (optional)
+
+`cross-review` can also ask a third model, through [OpenRouter](https://openrouter.ai), after the
+main review succeeds. Unset, nothing changes and nothing is printed.
+
+```bash
+setthird google/<model>      # hidden key prompt; saves OPENROUTER_API_KEY and THIRD_REVIEW_MODEL
+# or in ~/.config/pairing-kit.env / the environment:
+#   THIRD_REVIEW_MODEL   OpenRouter model id (required)
+#   OPENROUTER_API_KEY   (required)
+#   OPENROUTER_BASE_URL  only https://openrouter.ai[/path] is accepted (default https://openrouter.ai/api)
+#   THIRD_REVIEW_MAX_TOKENS  default 2000
+bash scripts/cross-review.sh --no-third   # skip it for one run
+bash scripts/cross-review.sh --third      # require it: exit 2 if not configured, 1 if the call fails
+```
+
+It runs only when both the model and the key are set (a model without a key prints one line and
+is skipped). It receives the same text as the main review, after the same deny list, 60k cap and
+gitleaks scan. The model may not be an Anthropic or OpenAI model, a router (`openrouter/*`,
+`~...`) or match `claude|gpt|sonnet|opus|haiku|o<digit>`: those exit 2 before anything is sent. The key and diff go only to `https://openrouter.ai` (any other host, port or userinfo is refused, redirects are not followed; the offline tests alone can allow loopback with `PAIRING_TEST_ALLOW_LOOPBACK=1`). Requests set
+`provider.data_collection: deny` and `allow_fallbacks: false`, and an answer from a different
+vendor than requested counts as a failed third review. A failed third review warns and keeps the
+main review (exit 0, or 1 with `--third`). The result is saved as
+`.reviews/review-<time>-openrouter.md`. `plan-review.sh` never uses it. Read OpenRouter's data
+policy before enabling it: a third vendor receives your diff.
+
 Settings live in `~/.config/pairing-kit.env`, and every change keeps the previous file as `.prev`.
 `keystatus` shows the active reviewer and checks it, showing only the last four characters of a
-key. Leave `ANTHROPIC_API_KEY` unset so Claude Code uses your subscription login.
+key, and whether the third reviewer is on. Leave `ANTHROPIC_API_KEY` unset so Claude Code uses your subscription login.
 
 ## Keeping the kit current
 

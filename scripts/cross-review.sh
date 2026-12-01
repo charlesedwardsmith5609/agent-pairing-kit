@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Cross-model review: send the current diff to a different AI provider for an independent review.
 # Usage: bash scripts/cross-review.sh [--provider cursor|openai|anthropic|auto] [--model NAME] [--base REF]
-#        [--include PATH]...
+#        [--include PATH]... [--third|--no-third]
+# Optional third reviewer: with THIRD_REVIEW_MODEL and OPENROUTER_API_KEY set, the same scanned text
+# also goes to that model through OpenRouter (never an Anthropic or OpenAI model; see review-call.sh).
+# --no-third skips it for one run; --third makes it required (exit 2 if not configured, 1 if it fails).
 # Only tracked changes are sent. An untracked file is sent only when you name it with --include.
 # Paths matching the deny list below (.env*, keys, credentials) are never sent, even if named.
 # The request is scanned with gitleaks first. If gitleaks is missing or fails, nothing is sent.
 # scripts/cross-review.ps1 must keep the same deny list and behavior.
 # Env:   REVIEW_PROVIDER, CURSOR_REVIEW_MODEL, OPENAI_API_KEY / ANTHROPIC_API_KEY, REVIEW_MODEL,
-#        OPENAI_BASE_URL, ANTHROPIC_BASE_URL. See scripts/review-call.sh for how a provider is chosen.
+#        OPENAI_BASE_URL, ANTHROPIC_BASE_URL, THIRD_REVIEW_MODEL, OPENROUTER_API_KEY, OPENROUTER_BASE_URL,
+#        THIRD_REVIEW_MAX_TOKENS. See scripts/review-call.sh for how a provider is chosen.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/review-call.sh
@@ -18,16 +22,27 @@ explicit=0
 base="HEAD"
 base_given=0
 includes=()
+third_flag=auto
 while [ $# -gt 0 ]; do
   case "$1" in
     --provider) provider="$2"; explicit=1; shift 2 ;;
     --model) model="$2"; shift 2 ;;
     --base) base="$2"; base_given=1; shift 2 ;;
     --include) [ $# -ge 2 ] || { echo "--include needs a path" >&2; exit 2; }; includes+=("$2"); shift 2 ;;
+    --third) [ "$third_flag" != off ] || { echo "--third and --no-third conflict" >&2; exit 2; }; third_flag=on; shift ;;
+    --no-third) [ "$third_flag" != on ] || { echo "--third and --no-third conflict" >&2; exit 2; }; third_flag=off; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 review_resolve "$provider" "$model" || exit 2
+THIRD_ENABLED=0
+if [ "$third_flag" != off ]; then
+  review_third_resolve || exit 2
+  if [ "$third_flag" = on ] && [ "$THIRD_ENABLED" != 1 ]; then
+    echo "--third needs THIRD_REVIEW_MODEL and OPENROUTER_API_KEY (setthird). Nothing was sent." >&2
+    exit 2
+  fi
+fi
 
 # Deny list (keep identical to scripts/cross-review.ps1). Base names, then directories.
 deny_names=('.env*' '*.pem' '*.key' '*.p12' '*.pfx' '*.jks' '*.keystore' '*.kdbx' 'id_rsa*' 'id_dsa*'
@@ -93,3 +108,16 @@ mkdir -p .reviews
 out=".reviews/review-$(date +%Y%m%d-%H%M%S)-$used_provider.md"
 printf '# Cross-model review (%s, %s, base %s)\n\n%s\n' "$used_provider" "$used_model" "$base" "$review" > "$out"
 printf '%s\n\nSaved to %s\n' "$review" "$out"
+
+if [ "$THIRD_ENABLED" = 1 ]; then
+  export THIRD_META_FILE="$work/third-meta"
+  if third=$(review_call_third skills/review-checklist.md "$work/user.md"); then
+    out3=".reviews/review-$(date +%Y%m%d-%H%M%S)-openrouter.md"
+    printf '# Cross-model review, third reviewer (openrouter, %s, base %s)\n\n%s\n' "$THIRD_MODEL" "$base" "$third" > "$out3"
+    printf '\n---\n# Third reviewer (openrouter, %s)\n\n%s\n\nSaved to %s\n' "$THIRD_MODEL" "$third" "$out3"
+  else
+    echo "WARNING: the third reviewer ($THIRD_MODEL) failed; the main review above is unaffected." >&2
+    [ "$third_flag" = on ] && exit 1
+  fi
+fi
+exit 0

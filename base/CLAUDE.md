@@ -81,4 +81,5 @@ findings come back, give your assessment of each one (agree or disagree, with a 
 change the plan or the code until the human decides. Each code-review finding should quote the
 diff line it is about; check that the quoted line really appears in the diff. A finding with no
 quote, or a quote that is not in the diff, is unverified: say so in your assessment and do not act
-on it until the quote is found or the human decides.
+on it until the quote is found or the human decides. If a third reviewer is configured, the review
+has a second section; assess its findings the same way, labelled by reviewer.

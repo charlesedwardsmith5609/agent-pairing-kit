@@ -1,6 +1,6 @@
 ---
 description: Get an independent review of the current diff from a different AI provider
-argument-hint: "[--provider cursor|openai|anthropic] [--base REF] [--include PATH]"
+argument-hint: "[--provider cursor|openai|anthropic] [--base REF] [--include PATH] [--third|--no-third]"
 ---
 Run the cross-model review: `bash scripts/cross-review.sh $ARGUMENTS`, with a 10-minute timeout
 (a review can take a few minutes). On Windows without WSL, use
@@ -14,6 +14,10 @@ not work around it.
 
 With no uncommitted changes and no base given, the script reviews the last commit and says so.
 If the milestone spans more than one commit, rerun it with a base that covers all of them.
+
+If a third reviewer is configured (`THIRD_REVIEW_MODEL`), the output has a second section headed
+`# Third reviewer (openrouter, MODEL)`. `--no-third` skips it; `--third` requires it. Assess each
+reviewer's findings under its own label, and say where the two agree or differ.
 
 Then, for each finding, give a one-line assessment: AGREE or DISAGREE, with the reason, and the
 fix you would make if the human accepts it. Check that each finding's `Quote:` line really appears
