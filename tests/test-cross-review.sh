@@ -267,15 +267,17 @@ PS
   perr=$(pwsh -NoProfile -File "$work/parse.ps1" "$kit/scripts/cross-review.ps1" 2>&1 | tail -1)
   if [ "$perr" = 0 ]; then ok "cross-review.ps1 parses under pwsh"; else bad "cross-review.ps1 has parse errors under pwsh ($perr)"; fi
   pnogl="$work/pwsh-path"; mkdir -p "$pnogl"
+  PS_ENV=()
   run_ps() { ( cd "$ps" && env -i HOME="$work/home" PATH="/usr/bin:/bin:$(dirname "$(command -v pwsh)")" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
-    OPENAI_API_KEY=dummy OPENAI_BASE_URL=http://127.0.0.1:9 pwsh -NoProfile -File scripts/cross-review.ps1 "$@" 2>&1 ); }
+    OPENAI_API_KEY=dummy OPENAI_BASE_URL=http://127.0.0.1:9 ${PS_ENV[@]+"${PS_ENV[@]}"} pwsh -NoProfile -File scripts/cross-review.ps1 "$@" 2>&1 ); }
   out=$(run_ps -Include .env); rc=$?
   check "ps1 -Include .env exits 2" 2 "$rc"
   out=$(run_ps); rc=$?
   if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'gitleaks is not installed'; then ok "ps1 without gitleaks sends nothing"; else bad "ps1 without gitleaks did not refuse (rc=$rc)"; fi
   # With a gitleaks that records its arguments, the scan must be `gitleaks stdin ...` (a bare
   # string splatted by @gl once became `gitleaks s t d i n` and every run failed).
-  out=$(THIRD_REVIEW_MODEL=openai/x OPENROUTER_API_KEY=k run_ps); rc=$?
+  PS_ENV=(THIRD_REVIEW_MODEL=openai/x OPENROUTER_API_KEY=k)
+  out=$(run_ps); rc=$?; PS_ENV=()
   check "ps1 refuses a denied third model (exit 2)" 2 "$rc"
   glbin="$work/gl-ps"; mkdir -p "$glbin"
   cat > "$glbin/gitleaks" <<'SH'
