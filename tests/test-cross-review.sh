@@ -163,8 +163,8 @@ a=$(list "$kit/scripts/review-call.sh" third_deny); b=$(list "$kit/scripts/cross
 if [ -n "$a" ] && [ "$a" = "$b" ]; then ok "third_deny matches thirdDeny in .ps1"; else bad "third_deny differs from thirdDeny in .ps1"; fi
 
 # Third reviewer (REQUIREMENTS T1-T7). Offline: OpenRouter is the same loopback stub.
-KEYM=or-KEYMARKER0123456789abcdef
-third_env() { EXTRA_ENV=(OPENROUTER_API_KEY="$KEYM" OPENROUTER_BASE_URL="http://127.0.0.1:$port" THIRD_REVIEW_MODEL="$1" ${2:+THIRD_REVIEW_MAX_TOKENS=$2}); }
+ORMARK=or-marker-marker-marker
+third_env() { EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port" THIRD_REVIEW_MODEL="$1" ${2:+THIRD_REVIEW_MAX_TOKENS=$2}); }
 revs() { ls "$repo"/.reviews 2>/dev/null | wc -l; }
 
 init_repo; fake 0; EXTRA_ENV=()
@@ -173,10 +173,10 @@ run_review; check "T1 no third settings: exit 0" 0 $?
 grep -q 'Third' "$work/out" && bad "T1 no Third in output" || ok "T1 no Third in output"
 [ "$(revs)" = 1 ] && ok "T1 one .reviews file" || bad "T1 one .reviews file ($(revs))"
 
-init_repo; fake 0; EXTRA_ENV=(OPENROUTER_API_KEY="$KEYM" OPENROUTER_BASE_URL="http://127.0.0.1:$port")
+init_repo; fake 0; EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://127.0.0.1:$port")
 run_review; check "T1 key only: exit 0" 0 $?
 [ "$(nreq)" = 1 ] && ok "T1 key only: one request" || bad "T1 key only: one request"
-err=$(cd "$repo" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" PAIRING_KIT_ENV="$work/none.env" OPENAI_API_KEY=test-key OPENAI_BASE_URL="http://127.0.0.1:$port" OPENROUTER_API_KEY="$KEYM" bash scripts/cross-review.sh --provider openai 2>&1 >/dev/null)
+err=$(cd "$repo" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" PAIRING_KIT_ENV="$work/none.env" OPENAI_API_KEY=test-key OPENAI_BASE_URL="http://127.0.0.1:$port" OPENROUTER_API_KEY="$ORMARK" bash scripts/cross-review.sh --provider openai 2>&1 >/dev/null)
 [ "$err" = "Requesting review from openai (gpt-6.1-sol)..." ] && ok "T1 key only: nothing extra on stderr" || bad "T1 key only: stderr was: $err"
 
 init_repo; fake 0; third_env google/gemini-x 777
@@ -193,7 +193,7 @@ case "$second" in *'"data_collection": "deny"'*'"allow_fallbacks": false'*) ok "
 grep -q '^# Third reviewer (openrouter, google/gemini-x)' "$work/out" && ok "T2 stdout labels third review" || bad "T2 stdout labels third review"
 [ "$(revs)" = 2 ] && ok "T2 two .reviews files" || bad "T2 two .reviews files"
 grep -lq '^# Cross-model review, third reviewer (openrouter, google/gemini-x' "$repo"/.reviews/*-openrouter.md && ok "T2 third file header" || bad "T2 third file header"
-if grep -rqF "$KEYM" "$work/curl.args" "$work/out" "$repo/.reviews"; then bad "T2 key marker leaked"; else ok "T2 key marker absent from curl args, stdout, .reviews"; fi
+if grep -rqF "$ORMARK" "$work/curl.args" "$work/out" "$repo/.reviews"; then bad "T2 key marker leaked"; else ok "T2 key marker absent from curl args, stdout, .reviews"; fi
 grep -q -- '-H @' "$work/curl.args" && ok "T2 key passed as -H @file" || bad "T2 key passed as -H @file"
 
 for code in 7 3; do
