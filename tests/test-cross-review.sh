@@ -10,9 +10,7 @@ for tool in git python3 curl; do
 done
 work=$(mktemp -d)
 srv_pid=""
-# shellcheck disable=SC2317  # runs from the EXIT trap
-cleanup() { [ -n "$srv_pid" ] && kill "$srv_pid" 2>/dev/null; rm -rf "$work"; }
-trap cleanup EXIT
+trap '[ -n "$srv_pid" ] && kill "$srv_pid" 2>/dev/null; rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/empty-bin" "$work/home"
 
 fail=0
