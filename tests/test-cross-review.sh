@@ -208,7 +208,7 @@ for code in 7 3; do
   { [ "$rc" -ne 0 ] && [ "$(nreq)" = 0 ]; } && ok "T3 gitleaks $code with third: nothing sent" || bad "T3 gitleaks $code with third: nothing sent"
 done
 
-for m in openai/x anthropic/claude-x openrouter/auto '~google/gemini-latest' google/claude-like vendor/o3-mini; do
+for m in openai/x anthropic/claude-x openrouter/auto '~google/gemini-latest' '@preset/reviewer' google/claude-like vendor/o3-mini; do
   init_repo; fake 0; third_env "$m"
   run_review; rc=$?
   { [ "$rc" = 2 ] && [ "$(nreq)" = 0 ]; } && ok "T4 $m refused (exit 2, no request)" || bad "T4 $m refused (rc=$rc, requests=$(nreq))"

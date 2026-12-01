@@ -30,7 +30,7 @@ THIRD_REVIEW_MAX_TOKENS="${THIRD_REVIEW_MAX_TOKENS:-2000}"
 
 # Models the third reviewer may never be: the coding agent's vendor, the main reviewer's vendor and
 # routers that could pick either. Lowercased glob patterns (keep identical to $thirdDeny in cross-review.ps1).
-third_deny=('anthropic/*' 'openai/*' 'openrouter/*' '~*' '*claude*' '*gpt*' '*sonnet*' '*opus*' '*haiku*' '*o[0-9]*')
+third_deny=('anthropic/*' 'openai/*' 'openrouter/*' '~*' '@*' '*claude*' '*gpt*' '*sonnet*' '*opus*' '*haiku*' '*o[0-9]*')
 
 _review_cursor_bin() {
   if [ -n "${CURSOR_AGENT_BIN:-}" ]; then echo "$CURSOR_AGENT_BIN"

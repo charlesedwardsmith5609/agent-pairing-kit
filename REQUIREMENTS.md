@@ -58,7 +58,7 @@ Tests: `tests/test-cross-review.sh` (offline loopback stub, fake gitleaks).
 - T1. With no third settings, or a key but no model, `cross-review.sh` makes exactly one request, prints nothing extra, and saves one `.reviews` file. A model without a key prints one stderr line and does the same.
 - T2. With `THIRD_REVIEW_MODEL` and `OPENROUTER_API_KEY` set, a second request carries the third model, `max_tokens` (`THIRD_REVIEW_MAX_TOKENS`, default 2000) and `provider.data_collection: deny`, `allow_fallbacks: false`; stdout and `.reviews` carry both labelled reviews; the key appears in no curl argument, stdout or `.reviews` file.
 - T3. A gitleaks finding or failure sends zero requests, third included (the same text is rescanned before the third call).
-- T4. Models matching `third_deny` (`anthropic/*`, `openai/*`, `openrouter/*`, `~*`, claude/gpt/sonnet/opus/haiku/o<digit>) exit 2 with zero requests. `third_deny` equals `$thirdDeny` in `cross-review.ps1`.
+- T4. Models matching `third_deny` (`anthropic/*`, `openai/*`, `openrouter/*`, `~*`, `@*` (presets), claude/gpt/sonnet/opus/haiku/o<digit>) exit 2 with zero requests. `third_deny` equals `$thirdDeny` in `cross-review.ps1`.
 - T4b. `OPENROUTER_BASE_URL` other than `https://openrouter.ai[/path]` (other host, port, userinfo, http, or loopback without `PAIRING_TEST_ALLOW_LOOPBACK=1`) sends no third request; the main review is kept.
 - T5. A failed third call keeps the main review and exits 0; with `--third` it exits 1. A response `model` from another vendor than requested counts as a failure. A redirect from OpenRouter is not followed.
 - T6. `--no-third` makes one request; `--third` without configuration exits 2 and sends nothing.

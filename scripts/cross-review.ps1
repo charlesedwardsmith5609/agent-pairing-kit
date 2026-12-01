@@ -39,7 +39,7 @@ if (-not $key) { Write-Error "Missing API key for $Provider"; exit 2 }
 function Fail([string]$Message, [int]$Code) { [Console]::Error.WriteLine($Message); exit $Code }
 
 # Optional third reviewer. Deny list (keep identical to $third_deny in scripts/review-call.sh).
-$thirdDeny = @('anthropic/*', 'openai/*', 'openrouter/*', '~*', '*claude*', '*gpt*', '*sonnet*', '*opus*', '*haiku*', '*o[0-9]*')
+$thirdDeny = @('anthropic/*', 'openai/*', 'openrouter/*', '~*', '@*', '*claude*', '*gpt*', '*sonnet*', '*opus*', '*haiku*', '*o[0-9]*')
 $thirdEnabled = $false
 $thirdModel = $env:THIRD_REVIEW_MODEL
 function Test-ThirdDenied([string]$M) {

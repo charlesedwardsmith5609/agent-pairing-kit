@@ -245,7 +245,7 @@ setthird() {
   if [ -z "$model" ]; then read -rp "OpenRouter model id for the third reviewer (for example google/<model>): " model; fi
   [ -n "$model" ] || { echo "setthird: no model given. Nothing saved." >&2; return 1; }
   m=$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')
-  for pat in 'anthropic/*' 'openai/*' 'openrouter/*' '~*' '*claude*' '*gpt*' '*sonnet*' '*opus*' '*haiku*' '*o[0-9]*'; do
+  for pat in 'anthropic/*' 'openai/*' 'openrouter/*' '~*' '@*' '*claude*' '*gpt*' '*sonnet*' '*opus*' '*haiku*' '*o[0-9]*'; do
     # shellcheck disable=SC2053  # the pattern is meant to glob
     if [[ "$m" == $pat ]]; then
       echo "setthird: '$model' is refused: pick a vendor other than Anthropic and OpenAI, and not a router. Nothing saved." >&2
