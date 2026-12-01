@@ -1,18 +1,24 @@
 # Cross-model review: send the current diff to a different AI provider for an independent review.
 # Usage: pwsh -NoProfile -File scripts/cross-review.ps1 [-Provider openai|anthropic] [-Model NAME] [-Base REF]
-#        [-Include PATH,PATH]
+#        [-Include PATH,PATH] [-Third | -NoThird]
+# Optional third reviewer: with THIRD_REVIEW_MODEL and OPENROUTER_API_KEY set, the same scanned text
+# also goes to that model through OpenRouter (never an Anthropic or OpenAI model).
+# -NoThird skips it for one run; -Third makes it required (exit 2 if not configured, 1 if it fails).
 # Only tracked changes are sent. An untracked file is sent only when you name it with -Include.
 # Paths matching the deny list below (.env*, keys, credentials) are never sent, even if named.
 # The request is scanned with gitleaks first. If gitleaks is missing or fails, nothing is sent.
 # scripts/cross-review.sh must keep the same deny list and behavior.
 # Env:   OPENAI_API_KEY / ANTHROPIC_API_KEY, optional REVIEW_PROVIDER, REVIEW_MODEL,
-#        OPENAI_BASE_URL, ANTHROPIC_BASE_URL
+#        OPENAI_BASE_URL, ANTHROPIC_BASE_URL, THIRD_REVIEW_MODEL, OPENROUTER_API_KEY, OPENROUTER_BASE_URL,
+#        THIRD_REVIEW_MAX_TOKENS
 param(
     [ValidateSet('openai', 'anthropic')]
     [string]$Provider = $(if ($env:REVIEW_PROVIDER) { $env:REVIEW_PROVIDER } else { 'openai' }),
     [string]$Model = $env:REVIEW_MODEL,
     [string]$Base = 'HEAD',
-    [string[]]$Include = @()
+    [string[]]$Include = @(),
+    [switch]$Third,
+    [switch]$NoThird
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -31,6 +37,28 @@ if ($Provider -eq 'openai') {
 if (-not $key) { Write-Error "Missing API key for $Provider"; exit 2 }
 
 function Fail([string]$Message, [int]$Code) { [Console]::Error.WriteLine($Message); exit $Code }
+
+# Optional third reviewer. Deny list (keep identical to $third_deny in scripts/review-call.sh).
+$thirdDeny = @('anthropic/*', 'openai/*', 'openrouter/*', '~*', '*claude*', '*gpt*', '*sonnet*', '*opus*', '*haiku*', '*o[0-9]*')
+$thirdEnabled = $false
+$thirdModel = $env:THIRD_REVIEW_MODEL
+function Test-ThirdDenied([string]$M) {
+    foreach ($pat in $thirdDeny) { if ($M.ToLower() -like $pat) { return $true } }
+    return $false
+}
+if ($Third -and $NoThird) { Fail "-Third and -NoThird conflict" 2 }
+if (-not $NoThird) {
+    if ($thirdModel) {
+        if (Test-ThirdDenied $thirdModel) {
+            Fail "THIRD_REVIEW_MODEL '$thirdModel' is refused: the third reviewer must come from a vendor other than Anthropic and OpenAI, and not be a router. Nothing was sent." 2
+        }
+        if ($env:OPENROUTER_API_KEY) { $thirdEnabled = $true }
+        else { [Console]::Error.WriteLine("THIRD_REVIEW_MODEL is set but OPENROUTER_API_KEY is not; skipping the third reviewer.") }
+    }
+    if ($Third -and -not $thirdEnabled) {
+        Fail "-Third needs THIRD_REVIEW_MODEL and OPENROUTER_API_KEY. Nothing was sent." 2
+    }
+}
 
 # Deny list (keep identical to scripts/cross-review.sh). Base names, then directories.
 $denyNames = @('.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.keystore', '*.kdbx', 'id_rsa*', 'id_dsa*',
@@ -146,3 +174,39 @@ $out = ".reviews/review-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$Provider.md"
 "# Cross-model review ($Provider, $Model, base $Base)`n`n$review" | Set-Content -Encoding UTF8 $out
 Write-Host $review
 Write-Host "`nSaved to $out" -ForegroundColor DarkGray
+
+if ($thirdEnabled) {
+    $thirdMax = 2000
+    if ($env:THIRD_REVIEW_MAX_TOKENS -match '^\d+$') { $thirdMax = [int]$env:THIRD_REVIEW_MAX_TOKENS }
+    $orRoot = if ($env:OPENROUTER_BASE_URL) { $env:OPENROUTER_BASE_URL } else { 'https://openrouter.ai/api' }
+    $thirdOk = $false
+    try {
+        # Same text as the main review: scanned above, and scanned again here (fail-closed).
+        $ErrorActionPreference = 'Continue'
+        $scan3 = $user | & gitleaks @gl --no-banner --no-color --redact --verbose --exit-code 7 2>&1 | Out-String
+        $scan3Exit = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($scan3Exit -ne 0) { throw "secret scan failed before the third review (gitleaks exit $scan3Exit)" }
+        $req3 = @{ model = $thirdModel; max_tokens = $thirdMax
+            messages = @(@{ role = 'system'; content = $system }, @{ role = 'user'; content = $user })
+            provider = @{ data_collection = 'deny'; allow_fallbacks = $false } }
+        $bytes3 = [System.Text.Encoding]::UTF8.GetBytes(($req3 | ConvertTo-Json -Depth 6))
+        Write-Host "Requesting third review from openrouter ($thirdModel)..." -ForegroundColor Cyan
+        $resp3 = Invoke-RestMethod -Method Post -Uri "$orRoot/v1/chat/completions" -Headers @{ Authorization = "Bearer $($env:OPENROUTER_API_KEY)" } `
+            -ContentType 'application/json; charset=utf-8' -Body $bytes3 -TimeoutSec 300
+        $want = $thirdModel.ToLower()
+        $vendor = if ($want.Contains('/')) { $want.Split('/')[0] + '/' } else { $want }
+        if (-not ([string]$resp3.model).ToLower().StartsWith($vendor)) { throw "OpenRouter answered with model '$($resp3.model)', not the requested vendor '$vendor'" }
+        $review3 = $resp3.choices[0].message.content
+        $thirdOk = $true
+    } catch {
+        $ErrorActionPreference = 'Stop'
+        [Console]::Error.WriteLine("WARNING: the third reviewer ($thirdModel) failed: $($_.Exception.Message); the main review above is unaffected.")
+    }
+    if ($thirdOk) {
+        $out3 = ".reviews/review-$(Get-Date -Format 'yyyyMMdd-HHmmss')-openrouter.md"
+        "# Cross-model review, third reviewer (openrouter, $thirdModel, base $Base)`n`n$review3" | Set-Content -Encoding UTF8 $out3
+        Write-Host "`n---`n# Third reviewer (openrouter, $thirdModel)`n`n$review3"
+        Write-Host "`nSaved to $out3" -ForegroundColor DarkGray
+    } elseif ($Third) { exit 1 }
+}

@@ -101,3 +101,13 @@ Choice:
 - The skill-lint cap of 6144 bytes is confirmed.
 
 Why: A CODEOWNERS file is only a request until the host requires code owner review; the reminder says so and costs one line. A deny rule is easy to bypass from the client and the owner chose not to add it.
+
+## 2026-12-01: Optional third reviewer via OpenRouter
+
+Context: issue #2 asked for a third opinion at milestones. User decision: optional; if another model is configured use it, otherwise the unchanged two-model review, silently.
+
+Options: a third direct provider (new key and code path per vendor); OpenRouter as one gateway; a flag-only design with no saved settings.
+
+Choice: OpenRouter, only in `cross-review` (the milestone review), never in `plan-review.sh` and never as the main reviewer (`review_resolve` is untouched). Enabled only when `THIRD_REVIEW_MODEL` and `OPENROUTER_API_KEY` are both set; `--no-third` skips it, `--third` requires it. A fail-closed deny list (`third_deny`) refuses Anthropic and OpenAI models and routers with exit 2 before any request, so the third opinion is a different vendor from the coding agent and the main reviewer. Requests ask for `data_collection: deny` and `allow_fallbacks: false`, and a response from a different vendor than requested counts as failed. The same text is rescanned with gitleaks before the third call. The key goes to curl in a 0600 header file.
+
+Why: A different vendor widens independence at the cost of sending the diff to one more party. OpenRouter's request fields were checked against its docs (provider routing and API overview pages) on 2026-12-01; no live call was made, and a key-check endpoint was not found in the docs read, so `setthird` does not verify the key. Implemented on the stated default; the existing OpenAI/Anthropic keys still go on the curl command line (out of scope here).

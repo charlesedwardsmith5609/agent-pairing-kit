@@ -10,6 +10,7 @@ has() { if grep -qF -- "$2" "$1"; then ok "$3"; else bad "$3"; fi; }
 
 has "$kit/README.md" 'assertion-check.sh' "README mentions assertion-check.sh"
 has "$kit/README.md" 'bash 4.4' "README documents bash 4.4"
+has "$kit/README.md" 'THIRD_REVIEW_MODEL' "README documents the third reviewer"
 if grep 'misbehavior-check\.sh' "$kit/README.md" | grep -qi 'diff checks'; then
   bad "README no longer calls misbehavior a diff check"
 else

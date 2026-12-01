@@ -12,6 +12,9 @@
 # If cursor was chosen by REVIEW_PROVIDER or auto (not by --provider) and the call fails, the
 # review falls back to openai when OPENAI_API_KEY is set.
 #
+# Optional third reviewer (cross-review.sh only): THIRD_REVIEW_MODEL plus OPENROUTER_API_KEY send the
+# same scanned text to one more model through OpenRouter. See review_third_resolve.
+#
 # Before anything is sent, the request text is scanned with gitleaks (see review_scan_secrets).
 # If the scan cannot run or fails, nothing is sent.
 
@@ -23,6 +26,11 @@ _review_env="${PAIRING_KIT_ENV:-$HOME/.config/pairing-kit.env}"
 
 REVIEW_CURSOR_TIMEOUT="${REVIEW_CURSOR_TIMEOUT:-480}"
 REVIEW_MAX_PROMPT_BYTES="${REVIEW_MAX_PROMPT_BYTES:-120000}"
+THIRD_REVIEW_MAX_TOKENS="${THIRD_REVIEW_MAX_TOKENS:-2000}"
+
+# Models the third reviewer may never be: the coding agent's vendor, the main reviewer's vendor and
+# routers that could pick either. Lowercased glob patterns (keep identical to $thirdDeny in cross-review.ps1).
+third_deny=('anthropic/*' 'openai/*' 'openrouter/*' '~*' '*claude*' '*gpt*' '*sonnet*' '*opus*' '*haiku*' '*o[0-9]*')
 
 _review_cursor_bin() {
   if [ -n "${CURSOR_AGENT_BIN:-}" ]; then echo "$CURSOR_AGENT_BIN"
@@ -50,6 +58,29 @@ review_resolve() {
     *) echo "provider must be cursor, openai, anthropic or auto" >&2; return 2 ;;
   esac
   REVIEW_USED_PROVIDER="$provider" REVIEW_USED_MODEL="$model"
+}
+
+# Resolve the optional third reviewer. Sets THIRD_ENABLED (0 or 1) and THIRD_MODEL.
+# Neither THIRD_REVIEW_MODEL nor a key: disabled, silent. Model without key: one stderr line, disabled.
+# Returns 2 (fails closed, before anything is sent) when the model matches third_deny.
+review_third_resolve() {
+  local m pat
+  THIRD_ENABLED=0
+  THIRD_MODEL="${THIRD_REVIEW_MODEL:-}"
+  [ -n "$THIRD_MODEL" ] || return 0
+  m=$(printf '%s' "$THIRD_MODEL" | tr '[:upper:]' '[:lower:]')
+  for pat in "${third_deny[@]}"; do
+    # shellcheck disable=SC2053  # the pattern is meant to glob
+    if [[ "$m" == $pat ]]; then
+      echo "THIRD_REVIEW_MODEL '$THIRD_MODEL' is refused: the third reviewer must come from a vendor other than Anthropic and OpenAI, and not be a router. Nothing was sent." >&2
+      return 2
+    fi
+  done
+  if [ -z "${OPENROUTER_API_KEY:-}" ]; then
+    echo "THIRD_REVIEW_MODEL is set but OPENROUTER_API_KEY is not; skipping the third reviewer." >&2
+    return 0
+  fi
+  THIRD_ENABLED=1
 }
 
 _review_cursor() {
@@ -100,26 +131,42 @@ _review_api() {
   case "$REVIEW_USED_PROVIDER" in
     openai) key="${OPENAI_API_KEY:-}"; url="${OPENAI_BASE_URL:-https://api.openai.com}/v1/chat/completions" ;;
     anthropic) key="${ANTHROPIC_API_KEY:-}"; url="${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/messages" ;;
+    openrouter) key="${OPENROUTER_API_KEY:-}"; url="${OPENROUTER_BASE_URL:-https://openrouter.ai/api}/v1/chat/completions" ;;
   esac
   [ -n "$key" ] || { echo "missing API key for $REVIEW_USED_PROVIDER" >&2; return 2; }
-  body=$(python3 - "$system_file" "$user_file" "$REVIEW_USED_PROVIDER" "$REVIEW_USED_MODEL" <<'PY'
+  body=$(python3 - "$system_file" "$user_file" "$REVIEW_USED_PROVIDER" "$REVIEW_USED_MODEL" "${THIRD_REVIEW_MAX_TOKENS}" <<'PY'
 import json, sys
 system = open(sys.argv[1], encoding="utf-8").read()
 user = open(sys.argv[2], encoding="utf-8").read()
 provider, model = sys.argv[3], sys.argv[4]
 if provider == "openai":
     req = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+elif provider == "openrouter":
+    try:
+        max_tokens = int(sys.argv[5])
+    except ValueError:
+        max_tokens = 2000
+    req = {"model": model, "max_tokens": max_tokens,
+           "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+           "provider": {"data_collection": "deny", "allow_fallbacks": False}}
 else:
     req = {"model": model, "max_tokens": 2000, "system": system, "messages": [{"role": "user", "content": user}]}
 print(json.dumps(req))
 PY
 )
-  if [ "$REVIEW_USED_PROVIDER" = openai ]; then
+  if [ "$REVIEW_USED_PROVIDER" = openrouter ]; then
+    # The key goes in a 0600 header file, never on the command line (visible in process lists).
+    local hf
+    hf=$(mktemp) || return 1
+    printf 'Authorization: Bearer %s\n' "$key" > "$hf"
+    resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" "$url" -H "@$hf" -H "Content-Type: application/json" --data-binary @-) || true
+    rm -f "$hf"
+  elif [ "$REVIEW_USED_PROVIDER" = openai ]; then
     resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" "$url" -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary @-)
   else
     resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" "$url" -H "x-api-key: $key" -H "anthropic-version: 2023-06-01" -H "Content-Type: application/json" --data-binary @-)
   fi
-  REVIEW_RESP="$resp" python3 - <<'PY'
+  REVIEW_RESP="$resp" REVIEW_P="$REVIEW_USED_PROVIDER" REVIEW_M="$REVIEW_USED_MODEL" python3 - <<'PY'
 import json, os, sys
 try:
     r = json.loads(os.environ["REVIEW_RESP"])
@@ -127,6 +174,13 @@ except ValueError:
     sys.exit("API returned a non-JSON response")
 if "error" in r:
     sys.exit("API error: " + json.dumps(r["error"]))
+if os.environ.get("REVIEW_P") == "openrouter":
+    # A response from a different vendor than requested (a fallback or reroute) is not the third opinion we asked for.
+    want = os.environ["REVIEW_M"].lower()
+    vendor = want.split("/")[0] + "/" if "/" in want else want
+    got = str(r.get("model", "")).lower()
+    if not got.startswith(vendor):
+        sys.exit("OpenRouter answered with model %r, not the requested vendor %r" % (r.get("model"), vendor))
 if "choices" in r:
     print(r["choices"][0]["message"]["content"])
 else:
@@ -191,4 +245,22 @@ review_call() {
   fi
   _review_api "$system_file" "$user_file" || return 1
   _review_meta
+}
+
+# review_call_third SYSTEM_FILE USER_FILE: the optional third review through OpenRouter. Prints the
+# review. Needs review_third_resolve to have set THIRD_ENABLED=1. Re-scans the text (fail-closed)
+# and re-checks the deny list before the request; writes "openrouter MODEL" to THIRD_META_FILE.
+review_call_third() {
+  local system_file="$1" user_file="$2" m pat
+  [ "${THIRD_ENABLED:-0}" = 1 ] || { echo "third reviewer is not configured" >&2; return 2; }
+  m=$(printf '%s' "$THIRD_MODEL" | tr '[:upper:]' '[:lower:]')
+  for pat in "${third_deny[@]}"; do
+    # shellcheck disable=SC2053  # the pattern is meant to glob
+    [[ "$m" == $pat ]] && { echo "third reviewer model refused: $THIRD_MODEL" >&2; return 2; }
+  done
+  review_scan_secrets "$user_file" || return 1
+  echo "Requesting third review from openrouter ($THIRD_MODEL)..." >&2
+  local REVIEW_USED_PROVIDER=openrouter REVIEW_USED_MODEL="$THIRD_MODEL"
+  _review_api "$system_file" "$user_file" || return 1
+  [ -z "${THIRD_META_FILE:-}" ] || printf '%s %s\n' openrouter "$THIRD_MODEL" > "$THIRD_META_FILE"
 }
