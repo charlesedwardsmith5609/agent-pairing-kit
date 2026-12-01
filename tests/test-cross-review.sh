@@ -221,6 +221,11 @@ init_repo; fake 0; EXTRA_ENV=()
 run_review --third; check "T6 --third unconfigured: exit 2" 2 $?
 [ "$(nreq)" = 0 ] && ok "T6 --third unconfigured: nothing sent" || bad "T6 --third unconfigured: nothing sent"
 
+init_repo; fake 0; third_env google/gemini-x
+EXTRA_ENV=(OPENROUTER_API_KEY="$ORMARK" OPENROUTER_BASE_URL="http://example.invalid" THIRD_REVIEW_MODEL=google/gemini-x)
+run_review; check "T4 non-https OpenRouter URL: main kept, exit 0" 0 $?
+[ "$(nreq)" = 1 ] && ok "T4 non-https OpenRouter URL: third not sent" || bad "T4 non-https OpenRouter URL: third not sent"
+
 # T7: plan-review.sh never runs the third reviewer.
 init_repo; fake 0; third_env google/gemini-x
 cp "$kit/scripts/plan-review.sh" "$repo/scripts/"; cp "$kit/base/plan-review-checklist.md" "$repo/skills/"

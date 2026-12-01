@@ -157,10 +157,15 @@ PY
   if [ "$REVIEW_USED_PROVIDER" = openrouter ]; then
     # The key goes in a 0600 header file, never on the command line (visible in process lists).
     local hf
+    case "$url" in
+      https://*|http://127.0.0.1[:/]*|http://localhost[:/]*) ;;
+      *) echo "OPENROUTER_BASE_URL must be https (http only for 127.0.0.1 or localhost); refusing to send the key. Nothing was sent." >&2; return 2 ;;
+    esac
     hf=$(mktemp) || return 1
+    trap 'rm -f "$hf"; trap - INT TERM HUP; exit 143' INT TERM HUP
     printf 'Authorization: Bearer %s\n' "$key" > "$hf"
     resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" "$url" -H "@$hf" -H "Content-Type: application/json" --data-binary @-) || true
-    rm -f "$hf"
+    rm -f "$hf"; trap - INT TERM HUP
   elif [ "$REVIEW_USED_PROVIDER" = openai ]; then
     resp=$(printf '%s' "$body" | curl -sS --connect-timeout 15 --max-time "${REVIEW_CURL_MAX_TIME:-300}" "$url" -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary @-)
   else

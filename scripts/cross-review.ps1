@@ -181,6 +181,9 @@ if ($thirdEnabled) {
     $orRoot = if ($env:OPENROUTER_BASE_URL) { $env:OPENROUTER_BASE_URL } else { 'https://openrouter.ai/api' }
     $thirdOk = $false
     try {
+        if ($orRoot -notmatch '^(https://|http://(127\.0\.0\.1|localhost)([:/]|$))') {
+            throw "OPENROUTER_BASE_URL must be https (http only for 127.0.0.1 or localhost); refusing to send the key"
+        }
         # Same text as the main review: scanned above, and scanned again here (fail-closed).
         $ErrorActionPreference = 'Continue'
         $scan3 = $user | & gitleaks @gl --no-banner --no-color --redact --verbose --exit-code 7 2>&1 | Out-String
