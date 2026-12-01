@@ -43,3 +43,23 @@ Applied: nothing (no drop-in changes found).
 
 Proposed: #1 two-tier GPT review (Terra first pass, escalate to Sol); #2 optional third-vendor
 milestone review through OpenRouter. Both labeled needs-approval.
+
+## 2026-12-01
+
+Checked: open needs-approval issues (#1 two-tier GPT review, #2 third-vendor milestone review; both still
+pending, no comments, left alone); model strings; OpenRouter catalog prices; web search for OpenAI and Cursor
+pricing news.
+
+Applied: nothing.
+
+Not applied, needs owner check: the OpenRouter catalog lists `gpt-6.2-sol` at the same price as `gpt-6.1-sol`
+($2/$10 per MTok), and third-party pages say it launched 2026-11-17. It is a likely drop-in successor, but
+direct OpenAI API availability and the quality claim could not be confirmed on openai.com from this sandbox.
+To try it: `REVIEW_MODEL=gpt-6.2-sol` then run the kit's doctor probe. If it passes, the default string can be
+bumped in `scripts/review-call.sh`, `shell/functions.sh`, `kit-audit.sh` and `scripts/cross-review.ps1`.
+
+Cursor: third-party sources (not cursor.com) report the individual plans are now Plus $8, Premium $30, Super $100
+and Ultra $200, with the $20 Pro plan legacy for existing customers only and third-party models billed per token.
+Still unverified against a primary source; check cursor.com/pricing. No money proposal opened until confirmed.
+
+Proposed: nothing new.
